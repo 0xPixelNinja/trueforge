@@ -37,7 +37,15 @@ interface ListedModel {
   properties: { auto_routing: unknown };
 }
 
-async function listModels({ models, enabled }: { models: ModelInfo[]; enabled: string[] }) {
+async function listModels({
+  models,
+  enabled,
+  allowed = [],
+}: {
+  models: ModelInfo[];
+  enabled: string[];
+  allowed?: string[];
+}) {
   const db = createSqliteDb(':memory:');
   await migrateSqliteToLatest(db);
   const configurationStore = new SqliteConfigurationStore(db);
@@ -47,7 +55,7 @@ async function listModels({ models, enabled }: { models: ModelInfo[]; enabled: s
       web_search: { enabled: true },
       memory: { enabled: true },
       auto_model_routing: { enabled: true, candidate_models: enabled },
-      models: { names: [] },
+      models: { names: allowed },
     },
   });
   const router = createModelsRouter({
@@ -114,5 +122,19 @@ describe('GET /models auto_routing', () => {
 
     expect(listed.get('acct/sonnet')?.canonical_model).toBe('anthropic/claude-sonnet-5-5');
     expect(listed.get('acct/custom')?.canonical_model).toBeNull();
+  });
+
+  it('restricts listed models to tenant models.names when non-empty', async () => {
+    const listed = await listModels({
+      models: [
+        model('acct/sonnet', 'anthropic/claude-sonnet-5-5'),
+        model('acct/fable', 'anthropic/claude-fable-5-2'),
+        model('acct/luna', 'openai/gpt-6-luna'),
+      ],
+      enabled: ['acct/sonnet'],
+      allowed: ['acct/sonnet', 'acct/luna'],
+    });
+
+    expect([...listed.keys()]).toEqual(['acct/sonnet', 'acct/luna']);
   });
 });

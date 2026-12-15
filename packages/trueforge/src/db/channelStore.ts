@@ -1,6 +1,12 @@
 /** DB-backed agent channels: one `agent_channel` row connects an external messaging app to an agent. */
 import type { Subject, TokenPagination } from '@truefoundry/trueforge-core/agent-session';
-import { ChannelManifestSchema, type ChannelManifest, type ChannelStatus, type ChannelType } from '../schemas/channel';
+import {
+  StoredChannelManifestSchema,
+  type ChannelManifest,
+  type ChannelStatus,
+  type ChannelType,
+  type StoredChannelManifest,
+} from '../schemas/channel';
 
 export interface ChannelRecord {
   id: string;
@@ -13,7 +19,7 @@ export interface ChannelRecord {
   name: string;
   /** The external app's id; the Slack app id for `slack`. */
   external_ref: string;
-  manifest: ChannelManifest;
+  manifest: StoredChannelManifest;
   status: ChannelStatus;
   created_by_subject: Subject;
   /** ISO-8601 UTC instant. */
@@ -23,8 +29,8 @@ export interface ChannelRecord {
 }
 
 /** Re-parse persisted manifest JSON so schema defaults materialize for rows written before a field existed. */
-export function parseStoredChannelManifest(manifest: unknown): ChannelManifest {
-  return ChannelManifestSchema.parse(manifest);
+export function parseStoredChannelManifest(manifest: unknown): StoredChannelManifest {
+  return StoredChannelManifestSchema.parse(manifest);
 }
 
 /** The external app a manifest belongs to; the Slack app id for `slack`. */
@@ -35,6 +41,12 @@ export function channelExternalRef(manifest: ChannelManifest): string {
 export interface GetChannelInput {
   tenant_id: string;
   id: string;
+}
+
+/** Inbound lookup; external refs are globally unique per type, so no tenant is needed. */
+export interface GetChannelByExternalRefInput {
+  type: ChannelType;
+  external_ref: string;
 }
 
 export interface ListChannelsInput {
@@ -56,7 +68,7 @@ export interface CreateChannelInput {
   agent_id: string;
   agent_name: string;
   name: string;
-  manifest: ChannelManifest;
+  manifest: StoredChannelManifest;
   created_by_subject: Subject;
 }
 
@@ -65,7 +77,7 @@ export interface UpdateChannelInput {
   tenant_id: string;
   id: string;
   name: string;
-  manifest: ChannelManifest;
+  manifest: StoredChannelManifest;
 }
 
 export interface DeleteChannelInput {
@@ -128,6 +140,10 @@ export interface IChannelStore<TTransaction = never> {
    * Postgres: `SELECT … FOR UPDATE`. SQLite: plain read under a write txn.
    */
   getChannelForUpdate(input: GetChannelInput, transaction: TTransaction): Promise<ChannelRecord | undefined>;
+  getChannelByExternalRef(
+    input: GetChannelByExternalRefInput,
+    transaction?: TTransaction,
+  ): Promise<ChannelRecord | undefined>;
   listChannels(
     input: ListChannelsInput,
     transaction?: TTransaction,

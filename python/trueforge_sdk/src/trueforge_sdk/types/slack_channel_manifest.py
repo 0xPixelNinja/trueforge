@@ -6,6 +6,7 @@ import pydantic
 from ..core.pydantic_utilities import IS_PYDANTIC_V2
 from ..core.unchecked_base_model import UncheckedBaseModel
 from .channel_status import ChannelStatus
+from .slack_channel_manifest_respond_to_item import SlackChannelManifestRespondToItem
 
 
 class SlackChannelManifest(UncheckedBaseModel):
@@ -17,6 +18,11 @@ class SlackChannelManifest(UncheckedBaseModel):
     bot_token: str = pydantic.Field()
     """
     Slack bot token (xoxb-…). Responses are redacted; on PUT, a real value sets/rotates and a redacted value keeps the stored secret.
+    """
+
+    respond_to: typing.Optional[typing.List[SlackChannelManifestRespondToItem]] = pydantic.Field(default=None)
+    """
+    Which messages start a conversation: @mentions in channels, direct messages, or both.
     """
 
     signing_secret: str = pydantic.Field()

@@ -7,6 +7,8 @@ export interface SlackChannelManifest {
     appId: string;
     /** Slack bot token (xoxb-…). Responses are redacted; on PUT, a real value sets/rotates and a redacted value keeps the stored secret. */
     botToken: string;
+    /** Which messages start a conversation: @mentions in channels, direct messages, or both. */
+    respondTo?: TrueForge.SlackChannelManifestRespondToItem[];
     /** Slack signing secret. Responses are redacted; on PUT, a real value sets/rotates and a redacted value keeps the stored secret. */
     signingSecret: string;
     status?: TrueForge.ChannelStatus;

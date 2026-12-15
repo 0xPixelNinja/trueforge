@@ -28,6 +28,7 @@ import { createInternalMetricsRouter } from './apis/sessionMetrics';
 import { createInternalSessionsRouter, createSessionsRouter } from './apis/sessions';
 import { createSettingsRouter } from './apis/settings';
 import { createAvailableSkillsRouter } from './apis/skills';
+import { createSlackWebhookRouter, SLACK_WEBHOOK_PATH } from './apis/slackWebhook';
 import { createTurnsRouter, type ResolveTurnExecutionStoresInput, type TurnExecutionStores } from './apis/turns';
 import { createUsersRouter } from './apis/users';
 import type { Authenticator } from './auth/authenticator';
@@ -47,6 +48,8 @@ import type { ModelCatalog } from './catalog/ModelCatalog';
 import type { SandboxCatalog } from './catalog/SandboxCatalog';
 import type { SkillCatalog } from './catalog/SkillCatalog';
 import type { WebSearchCatalog } from './catalog/WebSearchCatalog';
+import type { VerifySlackBotToken } from './channels/slack/slackApi';
+import type { HandleSlackWebhook } from './channels/slack/slackBot';
 import configuration, { getPublicUiBasePath, getTrueForgeAuthMode, TrueForgeAuthMode } from './config';
 import type { IAccessControlStore } from './db/accessControlStore';
 import type { AgentRecord, IAgentStore } from './db/agentStore';
@@ -350,6 +353,10 @@ export interface ServerDeps<TTransaction> {
   sandboxProviderStore: ISandboxProviderStore<TTransaction>;
   scheduleStore: IScheduleStore<TTransaction>;
   channelStore: IChannelStore<TTransaction>;
+  /** Asks Slack who a bot token belongs to; stubbed in tests. */
+  verifySlackBotToken: VerifySlackBotToken;
+  /** Verifies and dispatches one Slack webhook request; stubbed in tests. */
+  handleSlackWebhook: HandleSlackWebhook;
   artifactStore: IArtifactStore;
   sessionMetricsStore: ISessionMetricsStore;
   sessions: Sessions<TTransaction>;
@@ -582,11 +589,20 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
       createChannelsRouter({
         channelStore: deps.channelStore,
         resolveAgentStore: resolveHttpAgentStore,
+        verifySlackBotToken: deps.verifySlackBotToken,
         withTransaction: deps.withTransaction,
         resolveRequestContext,
       }),
       adminAuthMiddleware,
     ),
+  );
+  app.route(
+    SLACK_WEBHOOK_PATH,
+    createSlackWebhookRouter({
+      channelStore: deps.channelStore,
+      handleSlackWebhook: deps.handleSlackWebhook,
+      logger: deps.logger,
+    }),
   );
   app.route(
     '/api/v1/artifacts',

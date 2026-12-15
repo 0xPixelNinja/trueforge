@@ -4,6 +4,7 @@ import type * as TrueForge from "../../api/index.js";
 import * as core from "../../core/index.js";
 import type * as serializers from "../index.js";
 import { ChannelStatus } from "./ChannelStatus.js";
+import { SlackChannelManifestRespondToItem } from "./SlackChannelManifestRespondToItem.js";
 
 export const SlackChannelManifest: core.serialization.ObjectSchema<
     serializers.SlackChannelManifest.Raw,
@@ -11,6 +12,10 @@ export const SlackChannelManifest: core.serialization.ObjectSchema<
 > = core.serialization.object({
     appId: core.serialization.property("app_id", core.serialization.string()),
     botToken: core.serialization.property("bot_token", core.serialization.string()),
+    respondTo: core.serialization.property(
+        "respond_to",
+        core.serialization.list(SlackChannelManifestRespondToItem).optional(),
+    ),
     signingSecret: core.serialization.property("signing_secret", core.serialization.string()),
     status: ChannelStatus.optional(),
     type: core.serialization.stringLiteral("slack"),
@@ -20,6 +25,7 @@ export declare namespace SlackChannelManifest {
     export interface Raw {
         app_id: string;
         bot_token: string;
+        respond_to?: SlackChannelManifestRespondToItem.Raw[] | null;
         signing_secret: string;
         status?: ChannelStatus.Raw | null;
         type: "slack";

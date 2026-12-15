@@ -15,6 +15,7 @@ import { SqliteSandboxProviderStore } from '../../../src/db/sqlite/sandbox-provi
 import { SqliteSkillStore } from '../../../src/db/sqlite/skill-store/SqliteSkillStore';
 import { SqliteWebSearchProviderStore } from '../../../src/db/sqlite/web-search-provider-store/SqliteWebSearchProviderStore';
 import { ListAgentsResponseSchema } from '../../../src/schemas/agent';
+import type { StoredChannelManifest } from '../../../src/schemas/channel';
 import { noModelRouting } from '../modelRoutingHelpers';
 
 const modelProvider = {
@@ -274,12 +275,14 @@ describe('agents router', () => {
     const created = await router.request('/', jsonInit('POST', { ...writeBody, name: 'slack-bound' }));
     expect(created.status).toBe(201);
     const { data } = (await created.json()) as { data: { id: string; name: string } };
-    const channelManifest = {
-      type: 'slack' as const,
+    const channelManifest: StoredChannelManifest = {
+      type: 'slack',
       app_id: 'A0SLACKBOUND',
       signing_secret: 'test-signing-secret',
       bot_token: 'xoxb-test',
-      status: 'active' as const,
+      respond_to: ['mention', 'dm'],
+      status: 'active',
+      team_id: 'T0TEAM',
     };
     const channel = await channelStore.createChannel({
       tenant_id: 'default',
@@ -319,12 +322,14 @@ describe('agents router', () => {
       jsonInit('POST', { ...writeBody, name: 'slack-ready', manifest: channelReady }),
     );
     const { data } = (await created.json()) as { data: { id: string; name: string } };
-    const channelManifest = {
-      type: 'slack' as const,
+    const channelManifest: StoredChannelManifest = {
+      type: 'slack',
       app_id: 'A0SLACKREADY',
       signing_secret: 'test-signing-secret',
       bot_token: 'xoxb-test',
-      status: 'active' as const,
+      respond_to: ['mention', 'dm'],
+      status: 'active',
+      team_id: 'T0TEAM',
     };
     const channel = await channelStore.createChannel({
       tenant_id: 'default',

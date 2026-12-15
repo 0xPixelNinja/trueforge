@@ -4,7 +4,7 @@ import {
   paginateOffsetRows,
 } from '@truefoundry/trueforge-core/agent-session/store/OffsetPageToken';
 import type { ExpressionBuilder, Kysely, Transaction } from 'kysely';
-import type { ChannelManifest, ChannelStatus, ChannelType } from '../../../schemas/channel';
+import type { ChannelManifest, ChannelStatus, ChannelType, StoredChannelManifest } from '../../../schemas/channel';
 import { newId } from '../../../utils/id';
 import {
   ChannelAgentNotFoundError,
@@ -16,6 +16,7 @@ import {
   type ChannelRecord,
   type CreateChannelInput,
   type DeleteChannelInput,
+  type GetChannelByExternalRefInput,
   type GetChannelInput,
   type IChannelStore,
   type ListAgentChannelsInput,
@@ -36,7 +37,7 @@ function channelColumns(eb: ExpressionBuilder<Database, 'agent_channel'>) {
     'agent_name' as const,
     'name' as const,
     'external_ref' as const,
-    jsonText<ChannelManifest>(eb.ref('manifest')).as('manifest'),
+    jsonText<StoredChannelManifest>(eb.ref('manifest')).as('manifest'),
     'status' as const,
     jsonText<Subject>(eb.ref('created_by_subject')).as('created_by_subject'),
     'created_at' as const,
@@ -52,7 +53,7 @@ interface ChannelRow {
   agent_name: string;
   name: string;
   external_ref: string;
-  manifest: ChannelManifest;
+  manifest: StoredChannelManifest;
   status: ChannelStatus;
   created_by_subject: Subject;
   created_at: string;
@@ -116,6 +117,20 @@ export class SqliteChannelStore implements IChannelStore<Transaction<Database>> 
     transaction: Transaction<Database>,
   ): Promise<ChannelRecord | undefined> {
     return await this.getChannel(input, transaction);
+  }
+
+  async getChannelByExternalRef(
+    input: GetChannelByExternalRefInput,
+    transaction?: Transaction<Database>,
+  ): Promise<ChannelRecord | undefined> {
+    const db = transaction ?? this.#db;
+    const row = await db
+      .selectFrom('agent_channel')
+      .select(channelColumns)
+      .where('type', '=', input.type)
+      .where('external_ref', '=', input.external_ref)
+      .executeTakeFirst();
+    return row === undefined ? undefined : toRecord(row);
   }
 
   async listChannels(

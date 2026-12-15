@@ -159,7 +159,7 @@ class RawChannelsClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[GetChannelResponse]:
         """
-        Connect an external messaging app to an agent, at most one per channel type. The agent must be able to run without a person answering it.
+        Connect an external messaging app to an agent, at most one per channel type. The app's credentials are checked before saving, and the agent must be able to run without a person answering it.
 
         Parameters
         ----------
@@ -363,7 +363,7 @@ class RawChannelsClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[GetChannelResponse]:
         """
-        Replace the name and manifest; the agent is fixed at create. A redacted secret keeps the stored value.
+        Replace the name and manifest; the agent is fixed at create. A redacted secret keeps the stored value, and changed credentials are checked again.
 
         Parameters
         ----------
@@ -690,7 +690,7 @@ class AsyncRawChannelsClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[GetChannelResponse]:
         """
-        Connect an external messaging app to an agent, at most one per channel type. The agent must be able to run without a person answering it.
+        Connect an external messaging app to an agent, at most one per channel type. The app's credentials are checked before saving, and the agent must be able to run without a person answering it.
 
         Parameters
         ----------
@@ -894,7 +894,7 @@ class AsyncRawChannelsClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[GetChannelResponse]:
         """
-        Replace the name and manifest; the agent is fixed at create. A redacted secret keeps the stored value.
+        Replace the name and manifest; the agent is fixed at create. A redacted secret keeps the stored value, and changed credentials are checked again.
 
         Parameters
         ----------

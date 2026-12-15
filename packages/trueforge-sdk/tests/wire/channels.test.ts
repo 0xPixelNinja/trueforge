@@ -149,6 +149,7 @@ describe("ChannelsClient", () => {
                 manifest: {
                     app_id: "app_id",
                     bot_token: "bot_token",
+                    respond_to: ["mention"],
                     signing_secret: "signing_secret",
                     status: "active",
                     type: "slack",
@@ -190,6 +191,7 @@ describe("ChannelsClient", () => {
                 manifest: {
                     appId: "app_id",
                     botToken: "bot_token",
+                    respondTo: ["mention"],
                     signingSecret: "signing_secret",
                     status: "active",
                     type: "slack",
@@ -415,6 +417,7 @@ describe("ChannelsClient", () => {
                 manifest: {
                     app_id: "app_id",
                     bot_token: "bot_token",
+                    respond_to: ["mention"],
                     signing_secret: "signing_secret",
                     status: "active",
                     type: "slack",
@@ -446,6 +449,7 @@ describe("ChannelsClient", () => {
                 manifest: {
                     appId: "app_id",
                     botToken: "bot_token",
+                    respondTo: ["mention"],
                     signingSecret: "signing_secret",
                     status: "active",
                     type: "slack",
@@ -533,6 +537,7 @@ describe("ChannelsClient", () => {
                 manifest: {
                     app_id: "app_id",
                     bot_token: "bot_token",
+                    respond_to: ["mention"],
                     signing_secret: "signing_secret",
                     status: "active",
                     type: "slack",
@@ -573,6 +578,7 @@ describe("ChannelsClient", () => {
                 manifest: {
                     appId: "app_id",
                     botToken: "bot_token",
+                    respondTo: ["mention"],
                     signingSecret: "signing_secret",
                     status: "active",
                     type: "slack",

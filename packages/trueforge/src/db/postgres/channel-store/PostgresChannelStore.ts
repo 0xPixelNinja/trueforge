@@ -16,6 +16,7 @@ import {
   type ChannelRecord,
   type CreateChannelInput,
   type DeleteChannelInput,
+  type GetChannelByExternalRefInput,
   type GetChannelInput,
   type IChannelStore,
   type ListAgentChannelsInput,
@@ -85,6 +86,20 @@ export class PostgresChannelStore implements IChannelStore<Transaction<Database>
       .where('tenant_id', '=', input.tenant_id)
       .where('id', '=', input.id)
       .forUpdate()
+      .executeTakeFirst();
+    return row === undefined ? undefined : toRecord(row);
+  }
+
+  async getChannelByExternalRef(
+    input: GetChannelByExternalRefInput,
+    transaction?: Transaction<Database>,
+  ): Promise<ChannelRecord | undefined> {
+    const db = transaction ?? this.#db;
+    const row = await db
+      .selectFrom('agent_channel')
+      .selectAll()
+      .where('type', '=', input.type)
+      .where('external_ref', '=', input.external_ref)
       .executeTakeFirst();
     return row === undefined ? undefined : toRecord(row);
   }

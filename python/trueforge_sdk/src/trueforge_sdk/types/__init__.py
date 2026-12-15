@@ -291,6 +291,7 @@ if typing.TYPE_CHECKING:
     from .skill_manifest import SkillManifest
     from .skill_version import SkillVersion
     from .slack_channel_manifest import SlackChannelManifest
+    from .slack_channel_manifest_respond_to_item import SlackChannelManifestRespondToItem
     from .subject import Subject
     from .supported_auto_routing import SupportedAutoRouting
     from .text_content import TextContent
@@ -642,6 +643,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "SkillManifest": ".skill_manifest",
     "SkillVersion": ".skill_version",
     "SlackChannelManifest": ".slack_channel_manifest",
+    "SlackChannelManifestRespondToItem": ".slack_channel_manifest_respond_to_item",
     "Subject": ".subject",
     "SupportedAutoRouting": ".supported_auto_routing",
     "TextContent": ".text_content",
@@ -1017,6 +1019,7 @@ __all__ = [
     "SkillManifest",
     "SkillVersion",
     "SlackChannelManifest",
+    "SlackChannelManifestRespondToItem",
     "Subject",
     "SupportedAutoRouting",
     "TextContent",

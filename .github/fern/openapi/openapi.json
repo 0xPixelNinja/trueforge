@@ -6037,6 +6037,22 @@
             "minLength": 1,
             "type": "string"
           },
+          "respond_to": {
+            "default": [
+              "mention",
+              "dm"
+            ],
+            "description": "Which messages start a conversation: @mentions in channels, direct messages, or both.",
+            "items": {
+              "enum": [
+                "mention",
+                "dm"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
           "signing_secret": {
             "description": "Slack signing secret. Responses are redacted; on PUT, a real value sets/rotates and a redacted value keeps the stored secret.",
             "minLength": 1,
@@ -9885,7 +9901,7 @@
         "x-fern-sdk-method-name": "list"
       },
       "post": {
-        "description": "Connect an external messaging app to an agent, at most one per channel type. The agent must be able to run without a person answering it.",
+        "description": "Connect an external messaging app to an agent, at most one per channel type. The app's credentials are checked before saving, and the agent must be able to run without a person answering it.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -9915,7 +9931,7 @@
                 }
               }
             },
-            "description": "Invalid body, or a redacted secret on create."
+            "description": "Invalid body, a redacted secret on create, or credentials the app rejects."
           },
           "401": {
             "content": {
@@ -10114,7 +10130,7 @@
         "x-fern-sdk-method-name": "get"
       },
       "put": {
-        "description": "Replace the name and manifest; the agent is fixed at create. A redacted secret keeps the stored value.",
+        "description": "Replace the name and manifest; the agent is fixed at create. A redacted secret keeps the stored value, and changed credentials are checked again.",
         "parameters": [
           {
             "description": "Immutable channel identifier.",
@@ -10158,7 +10174,7 @@
                 }
               }
             },
-            "description": "Invalid body, or a redacted secret with no stored value to keep."
+            "description": "Invalid body, a redacted secret with no stored value to keep, or credentials the app rejects."
           },
           "401": {
             "content": {
@@ -10198,7 +10214,7 @@
                 }
               }
             },
-            "description": "Name taken for this agent, or the app already backs a channel."
+            "description": "Name taken for this agent, the app already backs a channel, or the channel changed while saving."
           },
           "422": {
             "content": {

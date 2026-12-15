@@ -1,12 +1,14 @@
 /**
  * Channels API (mounted at /api/v1/channels behind admin auth).
  */
+import { SlackApiError } from '@chat-adapter/slack/api';
 import { OpenAPIHono, type RouteHandler } from '@hono/zod-openapi';
 import { InvalidPageTokenError } from '@truefoundry/trueforge-core/agent-session';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { createdBySubjectFromRequestContext, type ResolveRequestContext } from '../auth/identity';
 import { channelAgentRejection } from '../channels/agentValidation';
+import type { SlackBotIdentity, VerifySlackBotToken } from '../channels/slack/slackApi';
 import type { IAgentStore } from '../db/agentStore';
 import {
   ChannelAgentNotFoundError,
@@ -35,6 +37,7 @@ import {
 export interface ChannelsRouterDeps<TTransaction> {
   channelStore: IChannelStore<TTransaction>;
   resolveAgentStore: (c: Context) => IAgentStore<TTransaction>;
+  verifySlackBotToken: VerifySlackBotToken;
   withTransaction: WithTransaction<TTransaction>;
   resolveRequestContext: ResolveRequestContext;
 }
@@ -49,23 +52,84 @@ class ChannelAgentRejectedError extends Error {
   }
 }
 
+/** Thrown inside the update transaction when the token or app changed after Slack was asked about it. */
+class ChannelChangedError extends Error {
+  constructor() {
+    super('Channel changed while saving; retry');
+    this.name = 'ChannelChangedError';
+  }
+}
+
+/** A bot token Slack has vouched for during this request. */
+interface CheckedToken {
+  botToken: string;
+  identity: SlackBotIdentity;
+}
+
+/** Only client-set fields leave the server: secrets are redacted and the workspace id stays internal. */
+function toWireManifest(manifest: ChannelManifest): ChannelManifest {
+  return {
+    type: manifest.type,
+    app_id: manifest.app_id,
+    signing_secret: toRedactedSecretValue(manifest.signing_secret),
+    bot_token: toRedactedSecretValue(manifest.bot_token),
+    respond_to: manifest.respond_to,
+    status: manifest.status,
+  };
+}
+
 function toWireChannel(record: ChannelRecord): Channel {
   return {
     id: record.id,
     agent_name: record.agent_name,
     name: record.name,
-    manifest: {
-      ...record.manifest,
-      signing_secret: toRedactedSecretValue(record.manifest.signing_secret),
-      bot_token: toRedactedSecretValue(record.manifest.bot_token),
-    },
+    manifest: toWireManifest(record.manifest),
     created_by_subject: record.created_by_subject,
     created_at: record.created_at,
     updated_at: record.updated_at,
   };
 }
 
+/** The workspace for the token being saved: Slack's answer for it, or the stored one when token and app are unchanged. */
+function workspaceFor({
+  manifest,
+  checked,
+  locked,
+}: {
+  manifest: ChannelManifest;
+  checked: CheckedToken | undefined;
+  locked: ChannelRecord;
+}): string {
+  if (checked?.botToken === manifest.bot_token) {
+    return checked.identity.team_id;
+  }
+  if (manifest.bot_token === locked.manifest.bot_token && manifest.app_id === locked.manifest.app_id) {
+    return locked.manifest.team_id;
+  }
+  throw new ChannelChangedError();
+}
+
 export function createChannelsRouter<TTransaction>(deps: ChannelsRouterDeps<TTransaction>) {
+  /** Asks Slack who the token belongs to and checks it is the app the manifest names. */
+  async function checkBotToken({ appId, botToken }: { appId: string; botToken: string }): Promise<CheckedToken> {
+    let identity: SlackBotIdentity;
+    try {
+      identity = await deps.verifySlackBotToken(botToken);
+    } catch (error) {
+      if (error instanceof SlackApiError) {
+        const reason = error.response?.error ?? error.message;
+        throw new HTTPException(400, { message: `Slack rejected the bot token: ${reason}`, cause: error });
+      }
+      throw error;
+    }
+    if (identity.app_id !== appId) {
+      throw new HTTPException(400, {
+        message: `The bot token belongs to Slack app ${identity.app_id}, not ${appId}`,
+      });
+    }
+    return { botToken, identity };
+  }
+
   const listHandler: RouteHandler<typeof listChannelsRoute> = async c => {
     const { agent_name: agentName, limit, page_token: pageToken } = c.req.valid('query');
     const requestContext = deps.resolveRequestContext(c);
@@ -119,6 +183,7 @@ export function createChannelsRouter<TTransaction>(deps: ChannelsRouterDeps<TTra
     if (isRedactedSecretValue(body.manifest.signing_secret) || isRedactedSecretValue(body.manifest.bot_token)) {
       return c.json({ error: { message: MISSING_SLACK_SECRETS } }, 400);
     }
+    const { identity } = await checkBotToken({ appId: body.manifest.app_id, botToken: body.manifest.bot_token });
     try {
       const record = await deps.withTransaction(transaction =>
         deps.channelStore.createChannel(
@@ -127,7 +192,7 @@ export function createChannelsRouter<TTransaction>(deps: ChannelsRouterDeps<TTra
             agent_id: agent.id,
             agent_name: agent.name,
             name: body.name,
-            manifest: body.manifest,
+            manifest: { ...body.manifest, team_id: identity.team_id },
             created_by_subject: createdBySubjectFromRequestContext(requestContext),
           },
           transaction,
@@ -154,34 +219,52 @@ export function createChannelsRouter<TTransaction>(deps: ChannelsRouterDeps<TTra
     const body = c.req.valid('json');
     const requestContext = deps.resolveRequestContext(c);
     const key = { tenant_id: requestContext.tenant_id, id: channelId };
+    const existing = await deps.channelStore.getChannel(key);
+    if (existing === undefined) {
+      return c.json({ error: { message: `Channel not found: ${channelId}` } }, 404);
+    }
+    // Slack is only asked when the token or app changes, and outside the transaction.
+    const incomingToken = resolveStoredSecretValue({
+      incoming: body.manifest.bot_token,
+      existing: existing.manifest.bot_token,
+    });
+    const checked =
+      incomingToken === existing.manifest.bot_token && body.manifest.app_id === existing.manifest.app_id
+        ? undefined
+        : await checkBotToken({ appId: body.manifest.app_id, botToken: incomingToken });
+
     try {
       const record = await deps.withTransaction(async transaction => {
-        const existing = await deps.channelStore.getChannelForUpdate(key, transaction);
-        if (existing === undefined) {
+        const locked = await deps.channelStore.getChannelForUpdate(key, transaction);
+        if (locked === undefined) {
           return undefined;
         }
         const manifest: ChannelManifest = {
           ...body.manifest,
           signing_secret: resolveStoredSecretValue({
             incoming: body.manifest.signing_secret,
-            existing: existing.manifest.signing_secret,
+            existing: locked.manifest.signing_secret,
           }),
           bot_token: resolveStoredSecretValue({
             incoming: body.manifest.bot_token,
-            existing: existing.manifest.bot_token,
+            existing: locked.manifest.bot_token,
           }),
         };
+        const teamId = workspaceFor({ manifest, checked, locked });
         if (manifest.status === 'active') {
           const agent = await deps
             .resolveAgentStore(c)
-            .getAgent({ tenant_id: requestContext.tenant_id, id: existing.agent_id }, transaction);
+            .getAgent({ tenant_id: requestContext.tenant_id, id: locked.agent_id }, transaction);
           const rejection =
             agent === undefined ? undefined : channelAgentRejection({ agentName: agent.name, spec: agent.manifest });
           if (rejection !== undefined) {
             throw new ChannelAgentRejectedError(rejection);
           }
         }
-        return await deps.channelStore.updateChannel({ ...key, name: body.name, manifest }, transaction);
+        return await deps.channelStore.updateChannel(
+          { ...key, name: body.name, manifest: { ...manifest, team_id: teamId } },
+          transaction,
+        );
       });
       if (record === undefined) {
         return c.json({ error: { message: `Channel not found: ${channelId}` } }, 404);
@@ -197,7 +280,8 @@ export function createChannelsRouter<TTransaction>(deps: ChannelsRouterDeps<TTra
       if (
         error instanceof ChannelAgentTypeConflictError ||
         error instanceof ChannelNameConflictError ||
-        error instanceof ChannelExternalRefConflictError
+        error instanceof ChannelExternalRefConflictError ||
+        error instanceof ChannelChangedError
       ) {
         return c.json({ error: { message: error.message } }, 409);
       }

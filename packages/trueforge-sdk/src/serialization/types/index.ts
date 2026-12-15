@@ -283,6 +283,7 @@ export * from "./SkillCapability.js";
 export * from "./SkillManifest.js";
 export * from "./SkillVersion.js";
 export * from "./SlackChannelManifest.js";
+export * from "./SlackChannelManifestRespondToItem.js";
 export * from "./Subject.js";
 export * from "./SupportedAutoRouting.js";
 export * from "./TextContent.js";

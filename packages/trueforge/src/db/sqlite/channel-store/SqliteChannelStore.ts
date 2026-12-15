@@ -14,10 +14,13 @@ import {
   ChannelNameConflictError,
   parseStoredChannelManifest,
   type ChannelRecord,
+  type ChannelThreadRecord,
   type CreateChannelInput,
   type DeleteChannelInput,
+  type FollowChannelThreadInput,
   type GetChannelByExternalRefInput,
   type GetChannelInput,
+  type GetChannelThreadInput,
   type IChannelStore,
   type ListAgentChannelsInput,
   type ListChannelsInput,
@@ -247,5 +250,36 @@ export class SqliteChannelStore implements IChannelStore<Transaction<Database>> 
       .where('id', '=', input.id)
       .executeTakeFirst();
     return result.numDeletedRows > 0n;
+  }
+
+  async getChannelThread(
+    input: GetChannelThreadInput,
+    transaction?: Transaction<Database>,
+  ): Promise<ChannelThreadRecord | undefined> {
+    const db = transaction ?? this.#db;
+    return await db
+      .selectFrom('channel_thread')
+      .selectAll()
+      .where('channel_id', '=', input.channel_id)
+      .where('thread_ref', '=', input.thread_ref)
+      .executeTakeFirst();
+  }
+
+  async followChannelThread(
+    input: FollowChannelThreadInput,
+    transaction?: Transaction<Database>,
+  ): Promise<ChannelThreadRecord> {
+    const db = transaction ?? this.#db;
+    await db
+      .insertInto('channel_thread')
+      .values({ ...input, created_at: nowIso() })
+      .onConflict(oc => oc.columns(['channel_id', 'thread_ref']).doNothing())
+      .execute();
+    return await db
+      .selectFrom('channel_thread')
+      .selectAll()
+      .where('channel_id', '=', input.channel_id)
+      .where('thread_ref', '=', input.thread_ref)
+      .executeTakeFirstOrThrow();
   }
 }

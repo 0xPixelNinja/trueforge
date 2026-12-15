@@ -2,6 +2,7 @@ import { sql } from 'kysely';
 
 import { PostgresAgentStore } from '../../../../src/db/postgres/agent-store/PostgresAgentStore';
 import { PostgresChannelStore } from '../../../../src/db/postgres/channel-store/PostgresChannelStore';
+import { PostgresSessionStore } from '../../../../src/db/postgres/session-store/PostgresSessionStore';
 import { runChannelStoreContractSuite } from '../../channelStoreContractSuite';
 import { createPostgresTestDatabase, type PostgresTestDatabase } from '../testDatabase';
 
@@ -39,6 +40,12 @@ describePg('PostgresChannelStore (contract)', () => {
         throw new Error('Postgres test environment not initialized');
       }
       return new PostgresChannelStore(env.db);
+    },
+    getSessionStore: () => {
+      if (env === undefined) {
+        throw new Error('Postgres test environment not initialized');
+      }
+      return new PostgresSessionStore(env.db);
     },
     withTransaction: callback => {
       if (env === undefined) {

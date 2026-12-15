@@ -10,8 +10,18 @@ import type { InboundMessage, InboundRoute } from './gate';
 export type HandleInboundMessage = (input: {
   message: InboundMessage;
   messageId: string;
-  threadId: string;
+  /** `slack:<team>:<channel>:<thread_ts>`; a DM outside a Slack thread is one thread with an empty ts. */
+  threadRef: string;
+  /** The author's name as Slack shows it. */
+  speaker: string;
+  /** The message text, with mentions rendered as names. */
+  text: string;
 }) => Promise<void>;
+
+/** The SDK's thread id is `slack:<channel>:<thread_ts>`; the workspace makes the key self-describing. */
+function slackThreadRef({ teamId, threadId }: { teamId: string; threadId: string }): string {
+  return threadId.replace(/^slack:/, `slack:${teamId}:`);
+}
 
 /** Verifies and parses one Slack webhook request for a channel and dispatches its message. */
 export type HandleSlackWebhook = (input: {
@@ -65,7 +75,9 @@ export const handleSlackWebhook: HandleSlackWebhook = async ({ request, channel,
     await onMessage({
       message: toInboundMessage({ message, route }),
       messageId: message.id,
-      threadId: message.threadId,
+      threadRef: slackThreadRef({ teamId: channel.manifest.team_id, threadId: message.threadId }),
+      speaker: message.author.fullName || message.author.userName || message.author.userId,
+      text: message.text,
     });
   };
   bot.onDirectMessage(dispatch('direct_message'));

@@ -85,6 +85,27 @@ export interface DeleteChannelInput {
   id: string;
 }
 
+/** A conversation thread on a channel that a session follows: its messages continue that session. */
+export interface ChannelThreadRecord {
+  channel_id: string;
+  /** Channel-specific thread key, e.g. `slack:<team>:<channel>:<thread_ts>`. */
+  thread_ref: string;
+  session_id: string;
+  /** ISO-8601 UTC instant. */
+  created_at: string;
+}
+
+export interface GetChannelThreadInput {
+  channel_id: string;
+  thread_ref: string;
+}
+
+export interface FollowChannelThreadInput {
+  channel_id: string;
+  thread_ref: string;
+  session_id: string;
+}
+
 /** Channel name already taken for this agent. */
 export class ChannelNameConflictError extends Error {
   readonly tenant_id: string;
@@ -160,4 +181,7 @@ export interface IChannelStore<TTransaction = never> {
   updateChannel(input: UpdateChannelInput, transaction?: TTransaction): Promise<ChannelRecord | undefined>;
   /** Returns whether a row was removed. */
   deleteChannel(input: DeleteChannelInput, transaction?: TTransaction): Promise<boolean>;
+  getChannelThread(input: GetChannelThreadInput, transaction?: TTransaction): Promise<ChannelThreadRecord | undefined>;
+  /** Maps the thread to the session unless it already follows one; returns the mapping that holds. */
+  followChannelThread(input: FollowChannelThreadInput, transaction?: TTransaction): Promise<ChannelThreadRecord>;
 }

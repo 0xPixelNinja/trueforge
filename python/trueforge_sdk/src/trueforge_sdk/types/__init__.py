@@ -282,6 +282,7 @@ if typing.TYPE_CHECKING:
     from .session_sharing_capability import SessionSharingCapability
     from .session_sharing_capability_granularity import SessionSharingCapabilityGranularity
     from .session_source import SessionSource
+    from .session_source_channel import SessionSourceChannel
     from .session_source_schedule import SessionSourceSchedule
     from .session_source_type import SessionSourceType
     from .settings_capability import SettingsCapability
@@ -634,6 +635,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "SessionSharingCapability": ".session_sharing_capability",
     "SessionSharingCapabilityGranularity": ".session_sharing_capability_granularity",
     "SessionSource": ".session_source",
+    "SessionSourceChannel": ".session_source_channel",
     "SessionSourceSchedule": ".session_source_schedule",
     "SessionSourceType": ".session_source_type",
     "SettingsCapability": ".settings_capability",
@@ -1010,6 +1012,7 @@ __all__ = [
     "SessionSharingCapability",
     "SessionSharingCapabilityGranularity",
     "SessionSource",
+    "SessionSourceChannel",
     "SessionSourceSchedule",
     "SessionSourceType",
     "SettingsCapability",

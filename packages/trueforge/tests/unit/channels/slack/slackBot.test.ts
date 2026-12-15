@@ -79,17 +79,19 @@ function signedRequest({ event, secret = SIGNING_SECRET }: { event: Record<strin
 
 async function deliver(request: Request) {
   const received: InboundMessage[] = [];
+  const details: { threadRef: string; speaker: string; text: string }[] = [];
   const response = await handleSlackWebhook({
     request,
     channel,
-    onMessage: ({ message }) => {
+    onMessage: ({ message, threadRef, speaker, text }) => {
       received.push(message);
+      details.push({ threadRef, speaker, text });
       return Promise.resolve();
     },
     logger: createLogger({ silent: true }),
   });
   await new Promise(resolve => setTimeout(resolve, SETTLE_MS));
-  return { status: response.status, received };
+  return { status: response.status, received, details };
 }
 
 describe('handleSlackWebhook', () => {
@@ -106,20 +108,25 @@ describe('handleSlackWebhook', () => {
     await new Promise(resolve => slackApi.server.close(resolve));
   });
 
-  it('dispatches an app mention on the mention route', async () => {
-    const { status, received } = await deliver(
+  it('dispatches an app mention on the mention route, keyed by its thread in the workspace', async () => {
+    const { status, received, details } = await deliver(
       signedRequest({ event: { type: 'app_mention', text: `<@${BOT_USER_ID}> why is the deploy failing?` } }),
     );
     expect(status).toBe(200);
     expect(received).toEqual([expect.objectContaining({ route: 'mention', isMention: true, fromBot: false })]);
     expect(received[0]?.event).toMatchObject({ type: 'app_mention' });
+    expect(details).toEqual([
+      expect.objectContaining({ threadRef: 'slack:T0TEAM:C0ENG:1765371234.000100', speaker: 'Hary' }),
+    ]);
+    expect(details[0]?.text).toContain('why is the deploy failing?');
   });
 
-  it('dispatches a direct message on the DM route', async () => {
-    const { received } = await deliver(
+  it('dispatches a direct message on the DM route, the whole DM being one thread', async () => {
+    const { received, details } = await deliver(
       signedRequest({ event: { type: 'message', channel: 'D0DM', channel_type: 'im', text: 'hi' } }),
     );
     expect(received).toEqual([expect.objectContaining({ route: 'direct_message' })]);
+    expect(details).toEqual([{ threadRef: 'slack:T0TEAM:D0DM:', speaker: 'Hary', text: 'hi' }]);
   });
 
   it('dispatches a plain thread reply on the other route', async () => {

@@ -1,4 +1,4 @@
-import { AgentSpecSchema, type Subject } from '@truefoundry/trueforge-core/agent-session';
+import { AgentSpecSchema, type ISessionStore, type Subject } from '@truefoundry/trueforge-core/agent-session';
 import type { IAgentStore } from '../../src/db/agentStore';
 import {
   ChannelAgentNotFoundError,
@@ -28,6 +28,7 @@ function manifest(overrides: Partial<StoredChannelManifest> = {}): StoredChannel
 export function runChannelStoreContractSuite<TTransaction>(deps: {
   getAgentStore: () => IAgentStore<TTransaction>;
   getChannelStore: () => IChannelStore<TTransaction>;
+  getSessionStore: () => ISessionStore<TTransaction>;
   withTransaction: WithTransaction<TTransaction>;
 }): void {
   async function seedAgent(): Promise<{ id: string; name: string }> {
@@ -163,5 +164,63 @@ export function runChannelStoreContractSuite<TTransaction>(deps: {
     const second = await store.createChannel({ ...base, name: 'second', manifest: manifest({ app_id: 'A0SECOND' }) });
     await deps.getAgentStore().deleteAgent({ tenant_id: TENANT, id: agent.id });
     expect(await store.getChannel({ tenant_id: TENANT, id: second.id })).toBeUndefined();
+  });
+
+  describe('threads', () => {
+    const THREAD_REF = 'slack:T0TEAM:C0ENG:1765371234.000100';
+
+    async function seedSession(agent: { id: string; name: string }): Promise<string> {
+      const session_id = `session-${String(Math.random()).slice(2, 12)}`;
+      await deps.getSessionStore().createSession({
+        tenant_id: TENANT,
+        session_id,
+        external_id: null,
+        agent: { type: 'reference', id: agent.id, name: agent.name },
+        created_by_subject: USER_SUBJECT,
+        custom: null,
+        metadata: {},
+        source: null,
+      });
+      return session_id;
+    }
+
+    async function seedChannel() {
+      const agent = await seedAgent();
+      const channel = await deps.getChannelStore().createChannel({
+        tenant_id: TENANT,
+        agent_id: agent.id,
+        agent_name: agent.name,
+        name: 'slack',
+        manifest: manifest({ app_id: `A0${String(Math.random()).slice(2, 10)}` }),
+        created_by_subject: USER_SUBJECT,
+      });
+      return { agent, channel };
+    }
+
+    it('follows a thread for a session, and keeps the first session when followed again', async () => {
+      const store = deps.getChannelStore();
+      const { agent, channel } = await seedChannel();
+      const first = await seedSession(agent);
+      const second = await seedSession(agent);
+      const key = { channel_id: channel.id, thread_ref: THREAD_REF };
+      expect(await store.getChannelThread(key)).toBeUndefined();
+
+      expect(await store.followChannelThread({ ...key, session_id: first })).toMatchObject({
+        ...key,
+        session_id: first,
+      });
+      expect(await store.followChannelThread({ ...key, session_id: second })).toMatchObject({ session_id: first });
+      expect(await store.getChannelThread(key)).toMatchObject({ session_id: first });
+    });
+
+    it('forgets a channel’s threads when the channel is deleted', async () => {
+      const store = deps.getChannelStore();
+      const { agent, channel } = await seedChannel();
+      const key = { channel_id: channel.id, thread_ref: THREAD_REF };
+      await store.followChannelThread({ ...key, session_id: await seedSession(agent) });
+
+      await store.deleteChannel({ tenant_id: TENANT, id: channel.id });
+      expect(await store.getChannelThread(key)).toBeUndefined();
+    });
   });
 }

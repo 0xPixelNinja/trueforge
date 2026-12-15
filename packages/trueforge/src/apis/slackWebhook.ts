@@ -3,14 +3,18 @@
  * with the channel found from the app id in the body. No TrueForge auth: the Slack request signature
  * authenticates. Not part of the OpenAPI document.
  */
+import type { Sessions } from '@truefoundry/trueforge-core/agent-session';
 import { extractErrorLogFields } from '@truefoundry/trueforge-core/core';
 import { Hono } from 'hono';
-import type { Logger } from 'winston';
 import { z } from 'zod';
+import { requestContextFromCreatedBySubject } from '../auth/identity';
+import { channelAgentRejection } from '../channels/agentValidation';
+import { channelTurnSubject, startChannelTurn } from '../channels/channelTurns';
 import { decideInbound } from '../channels/slack/gate';
 import type { HandleInboundMessage, HandleSlackWebhook } from '../channels/slack/slackBot';
 import type { IChannelStore } from '../db/channelStore';
 import { updateLogContext } from '../logger';
+import { serverTurnExecutionDeps, type ServerTurnExecutionDeps } from './serverTurns';
 
 export const SLACK_WEBHOOK_PATH = '/api/v1/webhooks/slack';
 
@@ -23,10 +27,10 @@ const SlackEnvelopeSchema = z.looseObject({
   api_app_id: z.string().optional(),
 });
 
-export interface SlackWebhookRouterDeps<TTransaction> {
+export interface SlackWebhookRouterDeps<TTransaction> extends ServerTurnExecutionDeps<TTransaction> {
   channelStore: IChannelStore<TTransaction>;
   handleSlackWebhook: HandleSlackWebhook;
-  logger: Logger;
+  sessions: Sessions<TTransaction>;
 }
 
 function parseEnvelope(body: string): z.infer<typeof SlackEnvelopeSchema> | undefined {
@@ -75,17 +79,55 @@ export function createSlackWebhookRouter<TTransaction>(deps: SlackWebhookRouterD
       return c.body(null, 200);
     }
 
-    const onMessage: HandleInboundMessage = ({ message, messageId, threadId }) => {
-      // No thread is followed yet, so plain replies in threads are ignored.
-      const decision = decideInbound({ message, respondTo: channel.manifest.respond_to, followedThread: false });
-      logger.info('Slack webhook: message classified', {
-        ...eventLog,
-        message_id: messageId,
-        thread_id: threadId,
-        route: message.route,
-        ...decision,
+    const agent = await deps.agentStore.getAgent({ tenant_id: channel.tenant_id, id: channel.agent_id });
+    if (agent === undefined) {
+      logger.warn('Slack webhook: channel agent not found', eventLog);
+      return c.body(null, 200);
+    }
+    // Resolved before the SDK answers Slack, so a turn never reads this request after it ends.
+    c.set(
+      'request_context',
+      requestContextFromCreatedBySubject({
+        tenant_id: channel.tenant_id,
+        created_by_subject: channelTurnSubject(agent),
+        user_credential: null,
+      }),
+    );
+    const execution = serverTurnExecutionDeps({ c, agent, deps });
+
+    const onMessage: HandleInboundMessage = async ({ message, messageId, threadRef, speaker, text }) => {
+      const messageLog = { ...eventLog, message_id: messageId, thread_ref: threadRef };
+      const followed = await channelStore.getChannelThread({ channel_id: channel.id, thread_ref: threadRef });
+      const decision = decideInbound({
+        message,
+        respondTo: channel.manifest.respond_to,
+        followedThread: followed !== undefined,
       });
-      return Promise.resolve();
+      logger.info('Slack webhook: message classified', { ...messageLog, route: message.route, ...decision });
+      if (decision.action !== 'respond') {
+        return;
+      }
+      // The agent may have changed since the channel was saved.
+      const rejection = channelAgentRejection({ agentName: agent.name, spec: agent.manifest });
+      if (rejection !== undefined) {
+        logger.warn('Slack webhook: agent cannot run from a channel', { ...messageLog, reason: rejection });
+        return;
+      }
+      try {
+        const started = await startChannelTurn({
+          channel,
+          agent,
+          threadRef,
+          followed,
+          content: `${speaker} - ${text}`,
+          sessions: deps.sessions,
+          channelStore,
+          execution,
+        });
+        logger.info('Slack webhook: turn started', { ...messageLog, ...started });
+      } catch (error) {
+        logger.error('Slack webhook: turn could not start', { ...messageLog, ...extractErrorLogFields(error) });
+      }
     };
     try {
       return await deps.handleSlackWebhook({ request: c.req.raw, channel, onMessage, logger });

@@ -3,7 +3,7 @@ import type { Context } from 'hono';
 import { createLogger } from 'winston';
 import { createSlackWebhookRouter } from '../../../src/apis/slackWebhook';
 import { createdBySubjectFromRequestContext, STANDALONE_REQUEST_CONTEXT } from '../../../src/auth/identity';
-import { startChannelTurn } from '../../../src/channels/channelTurns';
+import { startChannelTurn, type ChannelTurnClient } from '../../../src/channels/channelTurns';
 import type { InboundMessage } from '../../../src/channels/slack/gate';
 import type { HandleInboundMessage, HandleSlackWebhook } from '../../../src/channels/slack/slackBot';
 import type { AgentRecord } from '../../../src/db/agentStore';
@@ -36,6 +36,7 @@ const mockedStartChannelTurn = jest.mocked(startChannelTurn);
 
 const APP_ID = 'A0SLACKAPP';
 const THREAD_REF = 'slack:T0TEAM:C0ENG:1765371234.000100';
+const MESSAGE_ID = '1765371300.000100';
 const CHANNEL_READY_SPEC = {
   model: { type: 'fixed', name: 'anthropic/claude-sonnet-4-6' },
   config: { generative_ui: { enabled: false }, ask_user_questions: { enabled: false } },
@@ -109,8 +110,23 @@ async function setup({
     tokenStore: new SqliteOAuthTokenStore(db),
     clientName: 'test-client',
   });
+  const client: ChannelTurnClient = {
+    name: 'slack',
+    postInThread: () => Promise.resolve(),
+    postedIn: () => false,
+    react: () => Promise.resolve(),
+    setStatus: () => Promise.resolve(),
+    fetchThread: () => Promise.resolve({ messages: [] }),
+  };
   const deliver = (onMessage: HandleInboundMessage) =>
-    onMessage({ message: inbound, messageId: '1765371300.000100', threadRef: THREAD_REF, speaker: 'hary', text: 'hi' });
+    onMessage({
+      message: inbound,
+      messageId: MESSAGE_ID,
+      threadRef: THREAD_REF,
+      speaker: 'hary',
+      text: 'hi',
+      client,
+    });
   /** Stands in for the Chat SDK: acknowledges Slack, then delivers one message. */
   const handleSlackWebhook = jest.fn<ReturnType<HandleSlackWebhook>, Parameters<HandleSlackWebhook>>(
     async ({ onMessage }) => {
@@ -141,6 +157,7 @@ async function setup({
     router,
     agent,
     channel,
+    client,
     channelStore,
     sessionStore,
     handleSlackWebhook,
@@ -165,7 +182,7 @@ describe('slack webhook', () => {
   });
 
   it('starts a turn for a mention, running as the agent', async () => {
-    const { router, agent, channel, resolveModelProviderStore, info } = await setup();
+    const { router, agent, channel, client, resolveModelProviderStore, info } = await setup();
     const response = await router.request('/', post({ body: eventCallback() }));
 
     expect(response.status).toBe(200);
@@ -181,6 +198,9 @@ describe('slack webhook', () => {
         threadRef: THREAD_REF,
         followed: undefined,
         content: 'hary - hi',
+        client,
+        messageId: MESSAGE_ID,
+        mustAnswer: true,
       }),
     );
     expect(mockedStartChannelTurn.mock.calls[0]?.[0].channel.id).toBe(channel.id);
@@ -210,7 +230,7 @@ describe('slack webhook', () => {
     });
     await followed.router.request('/', post({ body: eventCallback() }));
     expect(mockedStartChannelTurn).toHaveBeenCalledWith(
-      expect.objectContaining({ followed: expect.objectContaining({ session_id: 'session-1' }) }),
+      expect.objectContaining({ followed: expect.objectContaining({ session_id: 'session-1' }), mustAnswer: false }),
     );
   });
 

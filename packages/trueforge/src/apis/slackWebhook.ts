@@ -95,7 +95,7 @@ export function createSlackWebhookRouter<TTransaction>(deps: SlackWebhookRouterD
     );
     const execution = serverTurnExecutionDeps({ c, agent, deps });
 
-    const onMessage: HandleInboundMessage = async ({ message, messageId, threadRef, speaker, text }) => {
+    const onMessage: HandleInboundMessage = async ({ message, messageId, threadRef, speaker, text, client }) => {
       const messageLog = { ...eventLog, message_id: messageId, thread_ref: threadRef };
       const followed = await channelStore.getChannelThread({ channel_id: channel.id, thread_ref: threadRef });
       const decision = decideInbound({
@@ -120,6 +120,9 @@ export function createSlackWebhookRouter<TTransaction>(deps: SlackWebhookRouterD
           threadRef,
           followed,
           content: `${speaker} - ${text}`,
+          client,
+          messageId,
+          mustAnswer: decision.reason !== 'thread_reply',
           sessions: deps.sessions,
           channelStore,
           execution,

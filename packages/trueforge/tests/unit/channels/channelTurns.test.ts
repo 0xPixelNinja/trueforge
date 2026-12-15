@@ -1,7 +1,8 @@
-import { AgentSpecSchema, Sessions } from '@truefoundry/trueforge-core/agent-session';
+import { AgentSpecSchema, EventType, Sessions, type TurnDoneEvent } from '@truefoundry/trueforge-core/agent-session';
+import { createLogger } from 'winston';
 import { beginTurnExecution, drainTurnEvents, type BeginTurnExecutionDeps } from '../../../src/apis/turns';
 import { createdBySubjectFromRequestContext, STANDALONE_REQUEST_CONTEXT } from '../../../src/auth/identity';
-import { channelTurnSubject, startChannelTurn } from '../../../src/channels/channelTurns';
+import { channelTurnSubject, startChannelTurn, type ChannelTurnClient } from '../../../src/channels/channelTurns';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
 import { SqliteAgentStore } from '../../../src/db/sqlite/agent-store/SqliteAgentStore';
 import { SqliteChannelStore } from '../../../src/db/sqlite/channel-store/SqliteChannelStore';
@@ -17,8 +18,33 @@ const mockedBegin = jest.mocked(beginTurnExecution);
 const mockedDrain = jest.mocked(drainTurnEvents);
 
 const THREAD_REF = 'slack:T0TEAM:C0ENG:1765371234.000100';
-/** The turn engine is mocked, so its deps are never read. */
-const EXECUTION = {} as BeginTurnExecutionDeps<never>;
+const MESSAGE_ID = '1765371300.000100';
+const FAILED_NOTICE = 'Something went wrong. Please try again in a moment.';
+/** The turn engine is mocked, so only the logger is read. */
+const EXECUTION = { logger: createLogger({ silent: true }) } as BeginTurnExecutionDeps<never>;
+
+function fakeClient({ posted = false }: { posted?: boolean } = {}) {
+  const postInThread = jest.fn((_input: { thread_ref: string; markdown: string }) => Promise.resolve());
+  const client: ChannelTurnClient = {
+    name: 'slack',
+    postInThread,
+    postedIn: () => posted,
+    react: () => Promise.resolve(),
+    setStatus: () => Promise.resolve(),
+    fetchThread: () => Promise.resolve({ messages: [] }),
+  };
+  return { client, postInThread };
+}
+
+function turnDone(state: Record<string, unknown>): TurnDoneEvent {
+  return { type: EventType.TURN_DONE, state } as unknown as TurnDoneEvent;
+}
+
+const doneWithAnswer = turnDone({
+  status: 'done',
+  output: { content: [{ type: 'text', text: 'The 2pm deploy failed on migrations.' }] },
+  required_actions: [],
+});
 
 async function setup() {
   const db = createSqliteDb(':memory:');
@@ -49,7 +75,7 @@ async function setup() {
     created_by_subject: createdBySubjectFromRequestContext(STANDALONE_REQUEST_CONTEXT),
   });
   const sessions = new Sessions({ sessionStore: new SqliteSessionStore(db) });
-  const start = () =>
+  const start = ({ client = fakeClient().client, mustAnswer = true } = {}) =>
     channelStore.getChannelThread({ channel_id: channel.id, thread_ref: THREAD_REF }).then(followed =>
       startChannelTurn({
         channel,
@@ -57,12 +83,21 @@ async function setup() {
         threadRef: THREAD_REF,
         followed,
         content: 'hary - why is the deploy failing?',
+        client,
+        messageId: MESSAGE_ID,
+        mustAnswer,
         sessions,
         channelStore,
         execution: EXECUTION,
       }),
     );
   return { agent, channel, channelStore, sessions, start };
+}
+
+/** Feeds the started turn's drain one event and lets the posts it triggers settle. */
+async function emit(event: TurnDoneEvent): Promise<void> {
+  await mockedDrain.mock.calls[0]?.[0].onEvent?.(event);
+  await new Promise(resolve => setImmediate(resolve));
 }
 
 beforeEach(() => {
@@ -102,11 +137,66 @@ describe('startChannelTurn', () => {
     );
   });
 
+  it('gives the turn channel tools for the message it answers', async () => {
+    const { start } = await setup();
+    const { client } = fakeClient();
+    await start({ client });
+    expect(mockedBegin.mock.calls[0]?.[0].deps.channelContext).toEqual({
+      channels: [client],
+      origin: { channel: client, thread_ref: THREAD_REF, message_id: MESSAGE_ID },
+    });
+  });
+
   it('continues the session a thread already follows', async () => {
     const { start } = await setup();
     const first = await start();
     const second = await start();
     expect(second.session_id).toBe(first.session_id);
+  });
+
+  it('posts the final answer when a mention gets no reply from the agent', async () => {
+    const { start } = await setup();
+    const { client, postInThread } = fakeClient();
+    await start({ client });
+    await emit(doneWithAnswer);
+    expect(postInThread).toHaveBeenCalledWith({
+      thread_ref: THREAD_REF,
+      markdown: 'The 2pm deploy failed on migrations.',
+    });
+  });
+
+  it('posts nothing more once the agent replied, for a cancelled turn, or in a followed thread', async () => {
+    const { start } = await setup();
+    const replied = fakeClient({ posted: true });
+    await start({ client: replied.client });
+    await emit(doneWithAnswer);
+    expect(replied.postInThread).not.toHaveBeenCalled();
+
+    mockedDrain.mockClear();
+    const cancelled = fakeClient();
+    await start({ client: cancelled.client });
+    await emit(turnDone({ status: 'cancelled', reason: 'user_cancelled' }));
+    expect(cancelled.postInThread).not.toHaveBeenCalled();
+
+    mockedDrain.mockClear();
+    const threadReply = fakeClient();
+    await start({ client: threadReply.client, mustAnswer: false });
+    await emit(doneWithAnswer);
+    await emit(turnDone({ status: 'error', message: 'model unavailable' }));
+    expect(threadReply.postInThread).not.toHaveBeenCalled();
+  });
+
+  it('tells a mention when its turn fails or cannot start', async () => {
+    const { start } = await setup();
+    const failed = fakeClient();
+    await start({ client: failed.client });
+    await emit(turnDone({ status: 'error', message: 'model unavailable' }));
+    expect(failed.postInThread).toHaveBeenCalledWith({ thread_ref: THREAD_REF, markdown: FAILED_NOTICE });
+
+    const notStarted = fakeClient();
+    mockedBegin.mockRejectedValueOnce(new Error('model unavailable'));
+    await expect(start({ client: notStarted.client })).rejects.toThrow('model unavailable');
+    expect(notStarted.postInThread).toHaveBeenCalledWith({ thread_ref: THREAD_REF, markdown: FAILED_NOTICE });
   });
 });
 
